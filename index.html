@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Naive Bayes: a worked example</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Public+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#EEF1EC;
+    --card:#FCFDFB;
+    --ink:#16232A;
+    --muted:#61727A;
+    --rule:#D3DAD3;
+    --rule-soft:#E4E9E3;
+    --spam:#B34432;
+    --spam-soft:#F0DDD8;
+    --ham:#2A6E63;
+    --ham-soft:#D8E7E3;
+    --amber:#D9A03C;
+    --display:"Newsreader",Georgia,serif;
+    --body:"Public Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+  }
+
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--body);
+    font-size:16px;
+    line-height:1.6;
+  }
+  .wrap{max-width:820px;margin:0 auto;padding:56px 24px 96px}
+
+  /* ---------- header ---------- */
+  .masthead{border-bottom:1px solid var(--rule);padding-bottom:32px;margin-bottom:8px}
+  .eyebrow{
+    font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;
+    color:var(--muted);margin:0 0 14px;
+  }
+  h1{
+    font-family:var(--display);font-weight:600;font-size:clamp(34px,6vw,52px);
+    line-height:1.05;letter-spacing:-.01em;margin:0 0 16px;
+  }
+  .standfirst{max-width:56ch;margin:0 0 28px;color:#33454E}
+
+  .formula{
+    background:var(--card);border:1px solid var(--rule);border-radius:2px;
+    padding:22px 20px;text-align:center;
+  }
+  .formula .line{font-family:var(--display);font-size:clamp(17px,3.2vw,23px);line-height:1.5}
+  .formula .term-c{color:var(--spam);font-style:italic}
+  .formula .term-w{color:var(--ham);font-style:italic}
+  .formula .gloss{
+    font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--muted);margin-top:12px;
+  }
+
+  /* ---------- steps ---------- */
+  .step{border-top:1px solid var(--rule);padding-top:28px;margin-top:44px}
+  .step-head{display:flex;gap:14px;align-items:baseline;margin-bottom:6px}
+  .step-num{
+    font-family:var(--mono);font-size:12px;font-weight:700;color:var(--amber);
+    letter-spacing:.1em;padding-top:3px;
+  }
+  h2{font-family:var(--display);font-weight:600;font-size:26px;line-height:1.2;margin:0}
+  .step p{max-width:62ch}
+  .note{font-size:14.5px;color:var(--muted);max-width:62ch}
+
+  /* ---------- tables ---------- */
+  table{width:100%;border-collapse:collapse;margin:20px 0;font-size:14.5px}
+  caption{
+    text-align:left;font-family:var(--mono);font-size:11px;letter-spacing:.12em;
+    text-transform:uppercase;color:var(--muted);padding-bottom:8px;
+  }
+  th{
+    text-align:left;font-weight:600;font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--muted);border-bottom:1px solid var(--rule);padding:6px 10px 6px 0;
+  }
+  td{padding:8px 10px 8px 0;border-bottom:1px solid var(--rule-soft);vertical-align:top}
+  td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;padding-right:0}
+  .doc{font-family:var(--mono);font-size:13.5px}
+  .tag{
+    display:inline-block;font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;
+    text-transform:uppercase;padding:2px 7px;border-radius:2px;white-space:nowrap;
+  }
+  .tag.spam{background:var(--spam-soft);color:var(--spam)}
+  .tag.ham{background:var(--ham-soft);color:var(--ham)}
+  .hit{background:#F6E9CB;border-radius:2px;padding:0 3px}
+
+  /* ---------- message builder ---------- */
+  .builder{background:var(--card);border:1px solid var(--rule);border-radius:2px;padding:20px;margin:20px 0}
+  .builder h3{
+    font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;
+    color:var(--muted);font-weight:500;margin:0 0 12px;
+  }
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{
+    font-family:var(--mono);font-size:13px;padding:6px 12px;border-radius:2px;cursor:pointer;
+    border:1px solid var(--rule);background:transparent;color:var(--muted);
+    transition:background .15s ease,color .15s ease,border-color .15s ease;
+  }
+  .chip:hover{border-color:var(--ink);color:var(--ink)}
+  .chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+  .chip:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+  .current{
+    margin-top:16px;padding-top:14px;border-top:1px solid var(--rule-soft);
+    font-family:var(--mono);font-size:14px;
+  }
+  .current span{color:var(--muted)}
+  .reset{
+    background:none;border:none;padding:0;margin-left:10px;cursor:pointer;
+    font-family:var(--mono);font-size:12px;color:var(--amber);text-decoration:underline;
+  }
+
+  /* ---------- arithmetic ---------- */
+  .calc{
+    font-family:var(--mono);font-size:13.5px;line-height:2.1;
+    background:var(--card);border:1px solid var(--rule);border-radius:2px;
+    padding:18px 20px;margin:20px 0;overflow-x:auto;
+  }
+  .calc .lbl{color:var(--muted)}
+  .calc .sp{color:var(--spam)}
+  .calc .hm{color:var(--ham)}
+  .calc .rule{border-top:1px solid var(--rule-soft);margin:10px 0}
+
+  /* ---------- evidence ladder (signature) ---------- */
+  .ladder{margin:24px 0}
+  .ladder-key{
+    display:flex;justify-content:space-between;font-family:var(--mono);font-size:11px;
+    letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:10px;
+  }
+  .ladder-key .l{color:var(--ham)}
+  .ladder-key .r{color:var(--spam)}
+  .rung{display:grid;grid-template-columns:96px 1fr 76px;gap:12px;align-items:center;margin-bottom:7px}
+  .rung .name{font-family:var(--mono);font-size:13px;text-align:right;color:var(--ink)}
+  .rung .name.prior{color:var(--muted)}
+  .track{position:relative;height:22px;background:var(--card);border:1px solid var(--rule-soft);border-radius:2px}
+  .track::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--rule)}
+  .bar{position:absolute;top:3px;bottom:3px;border-radius:1px;transition:left .2s ease,width .2s ease}
+  .bar.sp{background:var(--spam)}
+  .bar.hm{background:var(--ham)}
+  .rung .val{font-family:var(--mono);font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .rung.total{margin-top:12px;padding-top:12px;border-top:1px solid var(--rule)}
+  .rung.total .name{font-weight:700}
+  .rung.total .track{height:26px;border-color:var(--rule)}
+
+  /* ---------- verdict ---------- */
+  .verdict{background:var(--card);border:1px solid var(--rule);border-radius:2px;padding:22px;margin-top:22px}
+  .split{display:flex;height:34px;border-radius:2px;overflow:hidden;margin-bottom:14px}
+  .split div{
+    display:flex;align-items:center;justify-content:center;color:#fff;
+    font-family:var(--mono);font-size:12.5px;font-weight:500;
+    transition:width .25s ease;white-space:nowrap;overflow:hidden;
+  }
+  .split .sp{background:var(--spam)}
+  .split .hm{background:var(--ham)}
+  .verdict .call{font-family:var(--display);font-size:20px;line-height:1.4}
+  .verdict .call strong{font-weight:600}
+
+  .callout{
+    border-left:3px solid var(--amber);padding:4px 0 4px 16px;margin:22px 0;
+    font-size:15px;color:#33454E;max-width:60ch;
+  }
+  .callout b{font-weight:600;color:var(--ink)}
+
+  footer{
+    border-top:1px solid var(--rule);margin-top:56px;padding-top:20px;
+    font-size:13.5px;color:var(--muted);max-width:62ch;
+  }
+
+  @media (max-width:620px){
+    .wrap{padding:36px 18px 72px}
+    .rung{grid-template-columns:74px 1fr 62px;gap:8px}
+    .rung .name{font-size:12px}
+    table{font-size:13.5px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none !important}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="masthead">
+    <p class="eyebrow">Worked example</p>
+    <h1>How Naive Bayes classifies a message</h1>
+    <p class="standfirst">Five training emails, ten words, one calculation you can do by hand. Every number on this page is computed from the table in Step 1, so you can change the message and watch the arithmetic change with it.</p>
+    <div class="formula">
+      <div class="line">P(<span class="term-c">class</span> | <span class="term-w">words</span>) &nbsp;&#8733;&nbsp; P(<span class="term-c">class</span>) &times; P(<span class="term-w">w</span><sub>1</sub>|<span class="term-c">class</span>) &times; P(<span class="term-w">w</span><sub>2</sub>|<span class="term-c">class</span>) &times; &hellip;</div>
+      <div class="gloss">Prior &times; one likelihood per word</div>
+    </div>
+  </header>
+
+  <section class="step">
+    <div class="step-head"><span class="step-num">01</span><h2>The training data</h2></div>
+    <p>Five emails, each already labelled. This is everything the model learns from.</p>
+    <table id="corpus-table">
+      <caption>Training set</caption>
+      <thead><tr><th style="width:44px">#</th><th>Message</th><th style="width:110px">Label</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="note">The vocabulary is every distinct word that appears anywhere in the training set: <span id="vocab-list" class="doc"></span> That is <b id="vocab-size"></b> words, written as <span class="doc">V</span> below.</p>
+  </section>
+
+  <section class="step">
+    <div class="step-head"><span class="step-num">02</span><h2>Count the words in each class</h2></div>
+    <p>Pool all the spam emails into one bag of words, and all the not-spam emails into another. Count how often each word appears in each bag.</p>
+    <table id="counts-table">
+      <caption>Word counts by class</caption>
+      <thead><tr>
+        <th>Word</th>
+        <th class="num">In spam</th>
+        <th class="num">In not spam</th>
+      </tr></thead>
+      <tbody></tbody>
+      <tfoot></tfoot>
+    </table>
+  </section>
+
+  <section class="step">
+    <div class="step-head"><span class="step-num">03</span><h2>Turn counts into probabilities</h2></div>
+    <p>The chance of seeing a word given a class is its count in that class divided by the total number of words in that class. One problem: a word with a count of zero would give a probability of zero, and a single zero would wipe out the whole product. So add 1 to every count, and add V to every total to keep the probabilities summing to 1. This is called Laplace smoothing, or add-one smoothing.</p>
+    <div class="calc" id="smoothing-formula"></div>
+    <p>The priors come from the labels alone, before looking at any words:</p>
+    <div class="calc" id="prior-calc"></div>
+  </section>
+
+  <section class="step">
+    <div class="step-head"><span class="step-num">04</span><h2>Score a new message</h2></div>
+    <p>Now take a message the model has never seen and score it under each class. Tap words to build your own message. It starts as <span class="doc">free money today</span>.</p>
+
+    <div class="builder">
+      <h3>Build the message</h3>
+      <div class="chips" id="chips"></div>
+      <div class="current">Message: <span id="current-msg"></span><button class="reset" id="reset">reset</button></div>
+    </div>
+
+    <table id="likelihood-table">
+      <caption>Likelihood of each word under each class</caption>
+      <thead><tr>
+        <th>Word</th>
+        <th class="num">P(word | spam)</th>
+        <th class="num">P(word | not spam)</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+
+    <p>Multiply the prior by every word likelihood. Words are treated as independent given the class, which is the "naive" part. Real words are not independent, but the assumption keeps the maths to one multiplication per word and still classifies well.</p>
+    <div class="calc" id="score-calc"></div>
+  </section>
+
+  <section class="step">
+    <div class="step-head"><span class="step-num">05</span><h2>Read the balance</h2></div>
+    <p>The two scores are not probabilities yet, because the shared denominator P(words) was dropped. Divide each score by their sum and they become probabilities that add to 1.</p>
+    <div class="calc" id="normalise-calc"></div>
+
+    <div class="verdict">
+      <div class="split"><div class="sp" id="split-sp"></div><div class="hm" id="split-hm"></div></div>
+      <div class="call" id="call"></div>
+    </div>
+
+    <div class="ladder">
+      <div class="ladder-key"><span class="l">&#8592; evidence for not spam</span><span class="r">evidence for spam &#8594;</span></div>
+      <div id="ladder-rungs"></div>
+    </div>
+    <p class="note">Each bar is the log of the ratio between the two likelihoods for that word, so the pushes add up instead of multiplying. That is the same calculation as above, just rearranged: a word that is more common in spam pushes right, a word more common in ordinary mail pushes left, and the prior sets the starting position.</p>
+  </section>
+
+  <div class="callout">
+    <b>Why the log form matters in practice.</b> Multiplying hundreds of small probabilities underflows to zero in floating point. Real implementations add logs instead of multiplying, exactly as the bars above do, and compare the sums.
+  </div>
+
+  <footer>
+    Model: multinomial Naive Bayes with add-one smoothing. Vocabulary is fixed to the training set, so a word the model has never seen is ignored rather than scored.
+  </footer>
+
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  // ---------- training data ----------
+  var CORPUS = [
+    {words:["free","money","now"],    label:"spam"},
+    {words:["win","free","prize"],    label:"spam"},
+    {words:["meeting","notes","now"], label:"ham"},
+    {words:["lunch","meeting","today"],label:"ham"},
+    {words:["send","notes","today"],  label:"ham"}
+  ];
+  var LABEL = {spam:"spam", ham:"not spam"};
+  var DEFAULT_MSG = ["free","money","today"];
+
+  // ---------- derive counts ----------
+  var vocab = [];
+  CORPUS.forEach(function(d){ d.words.forEach(function(w){ if(vocab.indexOf(w)<0) vocab.push(w); }); });
+  vocab.sort();
+  var V = vocab.length;
+
+  var count = {spam:{}, ham:{}};
+  var total = {spam:0, ham:0};
+  var docs  = {spam:0, ham:0};
+  vocab.forEach(function(w){ count.spam[w]=0; count.ham[w]=0; });
+  CORPUS.forEach(function(d){
+    docs[d.label]++;
+    d.words.forEach(function(w){ count[d.label][w]++; total[d.label]++; });
+  });
+  var nDocs = CORPUS.length;
+  var prior = {spam: docs.spam/nDocs, ham: docs.ham/nDocs};
+
+  function lik(w,c){ return (count[c][w]+1)/(total[c]+V); }
+
+  // ---------- formatting ----------
+  function dec(x,p){
+    p = p===undefined ? 4 : p;
+    var s = x.toFixed(p);
+    return s;
+  }
+  function sig(x){
+    if(x===0) return "0";
+    if(Math.abs(x) >= 0.001) return parseFloat(x.toPrecision(4)).toString();
+    return x.toExponential(3).replace("e-","&nbsp;&times;&nbsp;10<sup>-").replace(/$/,"</sup>");
+  }
+  function pct(x){ return (x*100).toFixed(1) + "%"; }
+  function frac(n,d){ return n + "/" + d; }
+
+  // ---------- step 1: corpus table ----------
+  var tb = document.querySelector("#corpus-table tbody");
+  CORPUS.forEach(function(d,i){
+    var tr = document.createElement("tr");
+    tr.innerHTML =
+      '<td class="doc">' + (i+1) + '</td>' +
+      '<td class="doc" data-doc="' + i + '">' + d.words.join(" ") + '</td>' +
+      '<td><span class="tag ' + d.label + '">' + LABEL[d.label] + '</span></td>';
+    tb.appendChild(tr);
+  });
+  document.getElementById("vocab-list").innerHTML = vocab.join(", ") + ".";
+  document.getElementById("vocab-size").textContent = V;
+
+  // ---------- step 2: counts table ----------
+  var cb = document.querySelector("#counts-table tbody");
+  vocab.forEach(function(w){
+    var tr = document.createElement("tr");
+    tr.innerHTML =
+      '<td class="doc">' + w + '</td>' +
+      '<td class="num">' + count.spam[w] + '</td>' +
+      '<td class="num">' + count.ham[w] + '</td>';
+    cb.appendChild(tr);
+  });
+  document.querySelector("#counts-table tfoot").innerHTML =
+    '<tr><th>Total words</th><th class="num">' + total.spam + '</th><th class="num">' + total.ham + '</th></tr>';
+
+  // ---------- step 3: static formulas ----------
+  document.getElementById("smoothing-formula").innerHTML =
+    '<span class="lbl">P(word | class) =</span> (count + 1) / (total words in class + V)<div class="rule"></div>' +
+    '<span class="lbl">spam:&nbsp;&nbsp;&nbsp;&nbsp;</span>(count + 1) / (' + total.spam + ' + ' + V + ') = (count + 1) / ' + (total.spam+V) + '<br>' +
+    '<span class="lbl">not spam:</span> (count + 1) / (' + total.ham + ' + ' + V + ') = (count + 1) / ' + (total.ham+V);
+
+  document.getElementById("prior-calc").innerHTML =
+    '<span class="sp">P(spam)</span> &nbsp;&nbsp;&nbsp;&nbsp;= ' + frac(docs.spam,nDocs) + ' = ' + dec(prior.spam,2) + '<br>' +
+    '<span class="hm">P(not spam)</span> = ' + frac(docs.ham,nDocs) + ' = ' + dec(prior.ham,2);
+
+  // ---------- step 4: chips ----------
+  var selected = DEFAULT_MSG.slice();
+  var chipBox = document.getElementById("chips");
+  vocab.forEach(function(w){
+    var b = document.createElement("button");
+    b.className = "chip";
+    b.type = "button";
+    b.textContent = w;
+    b.setAttribute("aria-pressed", selected.indexOf(w) >= 0 ? "true" : "false");
+    b.addEventListener("click", function(){
+      var i = selected.indexOf(w);
+      if(i >= 0) selected.splice(i,1); else selected.push(w);
+      b.setAttribute("aria-pressed", i >= 0 ? "false" : "true");
+      render();
+    });
+    chipBox.appendChild(b);
+  });
+  document.getElementById("reset").addEventListener("click", function(){
+    selected = DEFAULT_MSG.slice();
+    Array.prototype.forEach.call(chipBox.children, function(b){
+      b.setAttribute("aria-pressed", selected.indexOf(b.textContent) >= 0 ? "true" : "false");
+    });
+    render();
+  });
+
+  // ---------- render everything that depends on the message ----------
+  function render(){
+    var msg = vocab.filter(function(w){ return selected.indexOf(w) >= 0; });
+
+    document.getElementById("current-msg").innerHTML =
+      msg.length ? msg.join(" ") : '<span>(empty, priors only)</span>';
+
+    // highlight matching words in the corpus table
+    CORPUS.forEach(function(d,i){
+      var cell = document.querySelector('[data-doc="' + i + '"]');
+      cell.innerHTML = d.words.map(function(w){
+        return msg.indexOf(w) >= 0 ? '<span class="hit">' + w + '</span>' : w;
+      }).join(" ");
+    });
+
+    // likelihood table
+    var lb = document.querySelector("#likelihood-table tbody");
+    lb.innerHTML = "";
+    if(!msg.length){
+      lb.innerHTML = '<tr><td colspan="3" class="note">Pick at least one word.</td></tr>';
+    }
+    msg.forEach(function(w){
+      var ps = lik(w,"spam"), ph = lik(w,"ham");
+      var tr = document.createElement("tr");
+      tr.innerHTML =
+        '<td class="doc">' + w + '</td>' +
+        '<td class="num">' + frac(count.spam[w]+1, total.spam+V) + ' = ' + dec(ps,4) + '</td>' +
+        '<td class="num">' + frac(count.ham[w]+1, total.ham+V) + ' = ' + dec(ph,4) + '</td>';
+      lb.appendChild(tr);
+    });
+
+    // scores
+    var sS = prior.spam, sH = prior.ham;
+    msg.forEach(function(w){ sS *= lik(w,"spam"); sH *= lik(w,"ham"); });
+
+    var lineS = '<span class="sp">score(spam)</span> &nbsp;&nbsp;&nbsp;&nbsp;= ' + dec(prior.spam,2) +
+      msg.map(function(w){ return ' &times; ' + dec(lik(w,"spam"),4); }).join("") +
+      ' = <b>' + sig(sS) + '</b>';
+    var lineH = '<span class="hm">score(not spam)</span> = ' + dec(prior.ham,2) +
+      msg.map(function(w){ return ' &times; ' + dec(lik(w,"ham"),4); }).join("") +
+      ' = <b>' + sig(sH) + '</b>';
+    document.getElementById("score-calc").innerHTML = lineS + '<br>' + lineH;
+
+    // normalise
+    var sum = sS + sH;
+    var pS = sum ? sS/sum : 0.5, pH = 1 - pS;
+    document.getElementById("normalise-calc").innerHTML =
+      '<span class="lbl">sum</span> = ' + sig(sS) + ' + ' + sig(sH) + ' = ' + sig(sum) + '<div class="rule"></div>' +
+      '<span class="sp">P(spam | message)</span> &nbsp;&nbsp;&nbsp;&nbsp;= ' + sig(sS) + ' / ' + sig(sum) + ' = <b>' + dec(pS,4) + '</b><br>' +
+      '<span class="hm">P(not spam | message)</span> = ' + sig(sH) + ' / ' + sig(sum) + ' = <b>' + dec(pH,4) + '</b>';
+
+    // verdict
+    var elS = document.getElementById("split-sp"), elH = document.getElementById("split-hm");
+    elS.style.width = (pS*100) + "%";
+    elH.style.width = (pH*100) + "%";
+    elS.textContent = pS > 0.13 ? "spam " + pct(pS) : "";
+    elH.textContent = pH > 0.13 ? "not spam " + pct(pH) : "";
+    var winner = pS >= pH ? "spam" : "not spam";
+    document.getElementById("call").innerHTML =
+      msg.length
+        ? 'The model labels this message <strong>' + winner + '</strong>, with ' + pct(Math.max(pS,pH)) + ' confidence.'
+        : 'With no words, the answer is just the prior: <strong>not spam</strong>, at ' + pct(pH) + '.';
+
+    // evidence ladder
+    var rungs = [{name:"prior", val: Math.log10(prior.spam/prior.ham), isPrior:true}];
+    msg.forEach(function(w){
+      rungs.push({name:w, val: Math.log10(lik(w,"spam")/lik(w,"ham"))});
+    });
+    var totalLog = rungs.reduce(function(a,r){ return a + r.val; }, 0);
+    var scale = Math.max.apply(null, rungs.map(function(r){ return Math.abs(r.val); }).concat([Math.abs(totalLog), 0.2]));
+
+    var html = rungs.map(function(r){ return rung(r.name, r.val, scale, r.isPrior, false); }).join("");
+    html += rung("total", totalLog, scale, false, true);
+    document.getElementById("ladder-rungs").innerHTML = html;
+  }
+
+  function rung(name, val, scale, isPrior, isTotal){
+    var w = Math.min(Math.abs(val)/scale, 1) * 50;
+    var cls = val >= 0 ? "sp" : "hm";
+    var left = val >= 0 ? 50 : 50 - w;
+    var shown = (val >= 0 ? "+" : "") + val.toFixed(2);
+    return '<div class="rung' + (isTotal ? ' total' : '') + '">' +
+      '<div class="name' + (isPrior ? ' prior' : '') + '">' + name + '</div>' +
+      '<div class="track"><div class="bar ' + cls + '" style="left:' + left + '%;width:' + w + '%"></div></div>' +
+      '<div class="val">' + shown + '</div>' +
+    '</div>';
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
